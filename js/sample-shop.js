@@ -60,7 +60,7 @@ export const CASES = [
     id: "customer_history",
     title: "A customer's last orders",
     complaint: "The account page takes longer every month.",
-    lesson: "No index matches the filter, so every order is read to find six.",
+    lesson: "Without an index that matches the filter, every order is read to find six.",
     sql: `SELECT id, ordered_at, total
 FROM orders
 WHERE customer_id = 1234
@@ -91,7 +91,7 @@ ORDER BY ordered_at;`,
     id: "spend_per_customer",
     title: "Spend per customer",
     complaint: "Forty customers, and the report still takes ages.",
-    lesson: "The inner query runs once per customer, and each run reads the whole table.",
+    lesson: "An inner query that runs once per customer reads the whole table each time, unless an index helps it.",
     sql: `SELECT c.id, c.name,
   (SELECT SUM(o.total) FROM orders o WHERE o.customer_id = c.id) AS spent
 FROM customers c
