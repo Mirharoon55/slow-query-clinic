@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "slow_query_clinic",
+      "front_man": "query_doctor",
+      "aliases": [
+        "slow_query_clinic",
+        "query_doctor"
+      ],
+      "url": "slow_query_clinic"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

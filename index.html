@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Scripts only from this site. connect-src stays open to HTTPS because the visitor chooses the LLM provider. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slow Query Clinic: test the index before production does</title>
+<meta name="description" content="Paste a slow SQL query, test indexes and rewrites on a real database in your browser, and leave with a measured fix for SQL Server, PostgreSQL, MySQL or SQLite.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/b612.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#query-heading">Skip to the query</a>
+
+<header class="masthead">
+  <h1>Slow Query Clinic</h1>
+  <p class="purpose">Bring a slow SQL query. Try the fix on 120,000 rows here, before it goes near production.</p>
+  <p class="where">A real SQLite database runs inside this tab. What you paste stays in the tab, unless you ask the assistant about it.</p>
+</header>
+
+<div class="desk">
+<main>
+  <p id="clinic-status" class="status" role="status">Starting the database.</p>
+
+  <section class="intake" aria-labelledby="query-heading">
+    <div class="waiting">
+      <h2 id="cases-heading">Sample queries</h2>
+      <ul id="cases" aria-labelledby="cases-heading"></ul>
+      <button type="button" id="own-open" class="plain">Use my own tables</button>
+    </div>
+    <form id="query-form" class="query">
+      <h2 id="query-heading"><label for="sql">Query</label></h2>
+      <textarea id="sql" name="sql" rows="9" spellcheck="false" autocapitalize="off" autocomplete="off" required></textarea>
+      <p class="refusal" id="sql-refusal" role="alert"></p>
+      <div class="buttons">
+        <button type="submit">Examine</button>
+        <button type="button" id="find-best">Find the best index</button>
+      </div>
+      <details class="tables">
+        <summary>Tables in this database</summary>
+        <dl id="tables"></dl>
+      </details>
+    </form>
+  </section>
+
+  <section id="own" class="own" aria-labelledby="own-heading" hidden>
+    <h2 id="own-heading">Your own tables</h2>
+    <form id="own-form">
+      <p>Paste CREATE TABLE statements from SQL Server, PostgreSQL, MySQL or SQLite. The clinic fills the tables with made-up rows, so no real data is needed.</p>
+      <label for="own-schema">CREATE TABLE statements</label>
+      <textarea id="own-schema" name="schema" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off" required placeholder="CREATE TABLE tickets (&#10;  id INT IDENTITY PRIMARY KEY,&#10;  status VARCHAR(20),&#10;  opened_at DATETIME&#10;);"></textarea>
+      <label for="own-rows">Rows in each table</label>
+      <input id="own-rows" name="rows" type="number" min="1000" max="200000" step="1000" value="50000" required>
+      <p class="refusal" id="own-refusal" role="alert"></p>
+      <div class="buttons">
+        <button type="submit">Build my tables</button>
+        <button type="button" id="own-close" class="plain">Keep the current tables</button>
+      </div>
+      <p class="fine">This replaces the database and clears the tests on this page.</p>
+    </form>
+  </section>
+
+  <div id="visit" hidden>
+    <section class="reading" aria-labelledby="reading-heading">
+      <h2 id="reading-heading">Time</h2>
+      <p class="hero"><strong id="now-ms"></strong> <span id="now-note"></span></p>
+      <figure class="drop">
+        <figcaption id="chart-caption">Time of each test. The lower the dot, the faster the query. Each step down the scale is ten times faster.</figcaption>
+        <div id="chart" class="chart"></div>
+        <p id="chart-empty" class="fine">No tests yet. Press <b>Find the best index</b>, or write a fix below.</p>
+      </figure>
+    </section>
+
+    <section class="findings" aria-labelledby="findings-heading">
+      <h2 id="findings-heading">What the database does</h2>
+      <ul id="findings"></ul>
+      <p id="lesson" class="lesson"></p>
+      <details>
+        <summary>Query plan</summary>
+        <ol id="plan" class="plan"></ol>
+      </details>
+      <details>
+        <summary id="rows-summary">First rows of the result</summary>
+        <div class="scroll"><table id="rows"></table></div>
+      </details>
+    </section>
+
+    <section class="treat" aria-labelledby="treat-heading">
+      <h2 id="treat-heading">Try a fix</h2>
+      <form id="index-form">
+        <label for="index-sql">An index</label>
+        <textarea id="index-sql" name="index" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off" required placeholder="CREATE INDEX ix_orders_customer ON orders (customer_id, ordered_at)"></textarea>
+        <p class="refusal" id="index-refusal" role="alert"></p>
+        <button type="submit">Build it and measure</button>
+      </form>
+      <form id="rewrite-form">
+        <label for="rewrite-sql">Another way to write the query</label>
+        <textarea id="rewrite-sql" name="rewrite" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off" required placeholder="SELECT …"></textarea>
+        <p class="refusal" id="rewrite-refusal" role="alert"></p>
+        <button type="submit">Compare the rows and measure</button>
+      </form>
+    </section>
+
+    <section class="ledger" aria-labelledby="tests-heading">
+      <h2 id="tests-heading">Tests</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">No.</th><th scope="col">Fix</th><th scope="col">By</th><th scope="col" class="number">Time</th><th scope="col" class="number">Faster</th><th scope="col">Same rows</th><th scope="col">Cost</th><th scope="col"><span class="hidden">Buttons</span></th></tr></thead>
+          <tbody id="tests"></tbody>
+        </table>
+      </div>
+      <p class="assistant-note" id="best-note" hidden>Best: the smallest index that is about as fast as the fastest one. A smaller index slows writes less.</p>
+      <p class="refusal" id="tests-refusal" role="alert"></p>
+      <button type="button" id="reset" class="plain">Clear all tests</button>
+    </section>
+
+    <section class="prescription" aria-labelledby="prescription-heading">
+      <h2 id="prescription-heading">Take the fix home</h2>
+      <form id="prescription-form">
+        <label for="engine">Write it for</label>
+        <select id="engine" name="engine"></select>
+        <button type="submit">Write the statements</button>
+        <p class="refusal" id="prescription-refusal" role="alert"></p>
+      </form>
+      <div id="prescription"></div>
+    </section>
+  </div>
+</main>
+
+<aside>
+<section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+  <h2 id="assistant-heading">Ask the query doctor</h2>
+  <p>It works on this page with you: it runs the same tests, and you see each one appear in the chart.</p>
+  <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. You confirm anything that cannot be undone before it happens.</p>
+  <p id="assistant-status" role="status">Loading the assistant.</p>
+  <div id="agent-app">
+    <div data-ns-slot="header"></div>
+    <div class="assistant-panels">
+      <div data-ns-slot="chat"></div>
+      <div data-ns-slot="agents"></div>
+    </div>
+    <div data-ns-slot="settings"></div>
+  </div>
+</section>
+</aside>
+</div>
+
+<footer>
+  <p>Times are measured in your browser with SQLite. Another database engine will show other numbers, but the reason a query is slow is usually the same. Test the statements on a copy before production.</p>
+  <p><a href="https://github.com/Mirharoon55/slow-query-clinic">Source code</a>. SQLite runs through <a href="https://github.com/sql-js/sql.js">sql.js</a>.</p>
+</footer>
+<div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+</body>
+</html>
