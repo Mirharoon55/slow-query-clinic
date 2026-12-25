@@ -225,8 +225,11 @@ export class ClinicEngine {
     return after.ok ? { ok: true, before, after, ...compare(before, after) } : { ...after, field: "rewrite" };
   }
 
-  /** Build every sensible index for this query, time the ones SQLite chooses to use, and drop them all again. */
-  findBestIndex(sql) {
+  /**
+   * Build every sensible index for this query, time the ones SQLite chooses to use, and drop them all again.
+   * @param knownMs the time already shown for this query, when there is one
+   */
+  findBestIndex(sql, knownMs = Infinity) {
     const before = this.examine(sql);
     if (!before.ok) {
       return before;
@@ -249,6 +252,8 @@ export class ClinicEngine {
         this.db.exec(`DROP INDEX ${TRIAL}`);
       }
     }
+    // One slow measurement must not make an index look good: compare with the lowest time without it.
+    before.ms = Math.min(before.ms, this.#time(before.sql).ms, knownMs);
     // An index is worth having only if it clearly wins; among near equals the smaller one is better.
     const helpful = tried.filter((one) => one.used && one.ms < before.ms * 0.8).sort((a, b) => a.ms - b.ms);
     const best = helpful.filter((one) => one.ms <= helpful[0].ms * 1.2 + 0.02).sort((a, b) => a.kilobytes - b.kilobytes)[0] ?? null;

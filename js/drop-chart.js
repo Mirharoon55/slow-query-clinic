@@ -36,7 +36,7 @@ export class DropChart {
     const y = (ms) => MARGIN.top + ((high - Math.log10(Math.max(ms, 0.0001))) / (high - low)) * (HEIGHT - MARGIN.top - MARGIN.bottom);
     const fastest = measured.filter((one) => one.sameRows !== false).sort((a, b) => a.ms - b.ms)[0];
     const plan = {
-      width: full, height: HEIGHT, left: MARGIN.left, right: full - MARGIN.right, bottom: HEIGHT - MARGIN.bottom,
+      width: full, height: HEIGHT, step, left: MARGIN.left, right: full - MARGIN.right, bottom: HEIGHT - MARGIN.bottom,
       ticks: Array.from({ length: high - low + 1 }, (_, index) => high - index).map((power) => ({ y: y(10 ** power), label: formatMs(10 ** power) })),
       firstY: y(firstMs),
       marks: tests.map((one, index) => ({
@@ -110,6 +110,9 @@ export class DropChart {
     const group = node("g", { class: `mark ${kind}` });
     group.append(node("text", { class: "tick", x, y: plan.bottom + 20, "text-anchor": "middle" }, String(test.number)));
     if (y === null) {
+      if (plan.step >= 48) {
+        group.append(node("text", { class: "tick", x, y: plan.bottom - 8, "text-anchor": "middle" }, "ignored"));
+      }
       return group;
     }
     group.append(node("line", { class: "fall", x1: x, x2: x, y1: plan.firstY, y2: y }));

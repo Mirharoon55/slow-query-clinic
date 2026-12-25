@@ -93,7 +93,7 @@ export class Clinic {
       if (!this.exam) {
         return this.#needsQuery();
       }
-      const found = await this.#ask("findBestIndex", this.exam.sql);
+      const found = await this.#ask("findBestIndex", this.exam.sql, this.exam.ms);
       if (!found.ok) {
         return found;
       }
