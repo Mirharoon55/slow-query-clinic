@@ -173,7 +173,9 @@ test("a statement for another database never carries what only SQLite accepts", 
   // Express and Standard refuse ONLINE = ON, so it may only be a comment.
   assert.match(write("sqlserver", "a").change, /^CREATE INDEX ix_a\nON dbo\.orders \(a\);\n-- .*ONLINE = ON/);
   assert.ok(write("sqlserver", "date(ordered_at)").change.split("\n").every((line) => line.startsWith("--")));
-  assert.match(write("mysql", "a, lower(b) DESC").change, /\(a, \(lower\(b\)\) DESC\)/);
+  // Found on a real MySQL: "LOCK=NONE is not supported" for an index on an expression.
+  assert.match(write("mysql", "a, lower(b) DESC").change, /blocks writes[\s\S]*\(a, \(lower\(b\)\) DESC\),[\s\S]*LOCK = SHARED/);
+  assert.match(write("mysql", "a, b DESC").change, /^ALTER TABLE[\s\S]*LOCK = NONE/);
   assert.match(write("postgresql", "a || b, c").change, /\(\(a \|\| b\), c\)/);
   // Found on a real PostgreSQL: to_char() and date(timestamptz) are refused in an index, date(timestamp) is not.
   assert.match(write("postgresql", "date(a)").change, /IMMUTABLE[\s\S]*compare it with a range/);

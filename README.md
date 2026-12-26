@@ -145,10 +145,48 @@ SQLite has no `INCLUDE`. It used all the other indexes in this table, and each o
 much faster. SQL Server ignored two of them, because they lack a column the query reads. So the
 statement for SQL Server, PostgreSQL and MySQL now names the missing columns.
 
-Two limits. The clinic picks by measured time, and two good indexes can be close: for the pending
+One limit: the clinic picks by measured time, and two good indexes can be close. For the pending
 queue it sometimes picks `(status, ordered_at)`, one of the two that SQL Server ignored. The
-statement then tells you to add `INCLUDE (customer_id)`. And the statements for PostgreSQL and MySQL
-have tests, but have not been run on a real server yet.
+statement then tells you to add `INCLUDE (customer_id)`.
+
+## Checked on real PostgreSQL and MySQL
+
+`tests/real-server-check.mjs` builds the shop there, runs the clinic's own statements (change, check
+and undo) and counts the pages each query reads. PostgreSQL runs inside Node, so it needs no server:
+
+```shell
+npm install --no-save @electric-sql/pglite
+node tests/real-server-check.mjs postgresql
+npm install --no-save mysql2
+node tests/real-server-check.mjs mysql mysql://root@127.0.0.1:3306
+```
+
+For MySQL, give it a test server that nobody else uses: it creates a database there and drops it.
+On PostgreSQL 19.0 (PGlite, 8 KB pages) and MySQL 8.4.8 (16 KB pages):
+
+| Query | Index | PostgreSQL | MySQL |
+|---|---|---|---|
+| A customer's last orders | none | 1,000 | 460 |
+| | `(customer_id)` | 8 | 25 |
+| One day's sales, with a date range | none | 1,000 | 460 |
+| | `(ordered_at)` | 5 | 366 |
+| | `(ordered_at, total)` | 4 | 8 |
+| The pending queue | none | 1,000 | 456 |
+| | `(status, ordered_at)` | 22 | 204 |
+| | `(status, ordered_at, customer_id)` | 22 | 7 |
+| | `(status, ordered_at) INCLUDE (id, customer_id)` | 4 | not in MySQL |
+| | `(ordered_at) WHERE status = 'pending'` | 21 | not in MySQL |
+| Spend per customer | none | 40,003 | 18,409 |
+| | `(customer_id)` | 323 | 849 |
+| | `(customer_id, total)` | 124 | 129 |
+
+A page that is read twice counts twice. Both servers used every index in this table, also the two
+that SQL Server ignored. MySQL gains the most from the missing columns.
+
+The check found two mistakes, both fixed. MySQL refuses `LOCK = NONE` for an index on an expression,
+so that statement now says `LOCK = SHARED` and warns that writes wait. PostgreSQL refuses `to_char()`
+in an index, and `date()` of a text or `timestamptz` column, so the statement now says so. Functions
+that only SQLite has are still yours to replace: the statement names each one.
 
 ## Licences
 

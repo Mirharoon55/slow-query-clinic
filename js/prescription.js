@@ -45,7 +45,7 @@ const ENGINES = {
   mysql: {
     label: "MySQL",
     // Without its WHERE, a unique index would refuse rows that the partial one allows.
-    create: ({ unique, name, table, columns, where }) => `ALTER TABLE ${table}\nADD ${where ? "" : unique}INDEX ${name} (${columns}),\nALGORITHM = INPLACE, LOCK = NONE;${where && `\n-- MySQL has no partial indexes, so "${where.replace(/\s+/g, " ")}"${unique && " and UNIQUE"} is left out.`}`,
+    create: ({ unique, name, table, columns, where, expression }) => `${expression ? "-- MySQL blocks writes to the table while it builds an index on an expression.\n" : ""}ALTER TABLE ${table}\nADD ${where ? "" : unique}INDEX ${name} (${columns}),\nALGORITHM = INPLACE, LOCK = ${expression ? "SHARED" : "NONE"};${where && `\n-- MySQL has no partial indexes, so "${where.replace(/\s+/g, " ")}"${unique && " and UNIQUE"} is left out.`}`,
     check: (query) => `EXPLAIN ANALYZE\n${query}`,
     undo: ({ name, table }) => `ALTER TABLE ${table} DROP INDEX ${name};`,
   },
