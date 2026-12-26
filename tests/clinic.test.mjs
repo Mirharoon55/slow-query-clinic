@@ -119,6 +119,26 @@ test("chart labels never cover a mark, also on a phone", () => {
   }
 });
 
+test("SQL Server never gets a LIMIT it cannot run", () => {
+  const index = { name: "ix_t_a", table: "t", columns: "a", unique: false, where: "" };
+  const check = (engine, query, rewritten = false) => writePrescription(engine, [index], query, rewritten).check.replace("SET STATISTICS IO, TIME ON;\n", "");
+  for (const [given, expected] of [
+    ["SELECT a FROM t ORDER BY a DESC\nLIMIT 20", "SELECT a FROM t ORDER BY a DESC\nOFFSET 0 ROWS FETCH NEXT 20 ROWS ONLY;"],
+    ["SELECT a FROM t ORDER BY a LIMIT 20 OFFSET 100;", "SELECT a FROM t ORDER BY a OFFSET 100 ROWS FETCH NEXT 20 ROWS ONLY;"],
+    ["SELECT a FROM t ORDER BY a LIMIT 100, 20", "SELECT a FROM t ORDER BY a OFFSET 100 ROWS FETCH NEXT 20 ROWS ONLY;"],
+    ["SELECT DISTINCT a FROM t\nLIMIT 5", "SELECT DISTINCT TOP (5) a FROM t;"],
+    ["WITH x AS (SELECT a FROM t ORDER BY a) SELECT a FROM x LIMIT 5", "WITH x AS (SELECT a FROM t ORDER BY a) SELECT TOP (5) a FROM x;"],
+    ["SELECT 'limit 5' AS a FROM t", "SELECT 'limit 5' AS a FROM t;"],
+  ]) {
+    assert.equal(check("sqlserver", given), expected);
+  }
+  for (const left of ["SELECT a FROM (SELECT a FROM t LIMIT 5) x", "SELECT a FROM t LIMIT 5 OFFSET 9", "SELECT a FROM t UNION SELECT b FROM t LIMIT 5"]) {
+    assert.match(check("sqlserver", left), /^-- SQL Server has no LIMIT/);
+  }
+  assert.doesNotMatch(writePrescription("sqlserver", [index], "SELECT a FROM t ORDER BY a LIMIT 5", true).change, /LIMIT/);
+  assert.match(check("postgresql", "SELECT a FROM t ORDER BY a LIMIT 5"), /LIMIT 5;$/);
+});
+
 test("prescriptions for every engine say how to check and how to undo", () => {
   const index = { name: "ix_a", table: "orders", columns: "a, b", where: "", unique: false };
   for (const engine of ENGINE_NAMES) {
