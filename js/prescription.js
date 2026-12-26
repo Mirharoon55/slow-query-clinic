@@ -1,5 +1,6 @@
 // Turns a tested index into the statement each database expects, with how to check it and how to undo it.
 
+import { handWork, indexParts, nameFor, requote } from "./dialects.js";
 import { blank } from "./sql-reader.js";
 
 /** SQL Server has no LIMIT: write the last one as OFFSET ... FETCH, or as TOP when nothing is sorted. */
@@ -29,9 +30,11 @@ const ENGINES = {
   sqlserver: {
     label: "SQL Server",
     dialect: withoutLimit,
-    create: ({ unique, name, table, columns, where }) => `CREATE ${unique}INDEX ${name}\nON dbo.${table} (${columns})${where && `\n${where}`}\nWITH (ONLINE = ON); -- Enterprise and Azure SQL; leave this line out on other editions`,
+    create: ({ unique, name, table, columns, where, expression }) => (expression
+      ? `-- SQL Server cannot index an expression. Compare the bare column in the query instead,\n-- or add the expression as a computed column and index that:\n-- ${columns.replace(/\s*\n\s*/g, " ")}`
+      : `CREATE ${unique}INDEX ${name}\nON dbo.${table} (${columns})${where && `\n${where}`};\n-- Enterprise and Azure SQL: add WITH (ONLINE = ON) at the end to keep writes going while it builds.`),
     check: (query) => `SET STATISTICS IO, TIME ON;\n${query}`,
-    undo: ({ name, table }) => `DROP INDEX ${name} ON dbo.${table};`,
+    undo: ({ name, table, expression }) => (expression ? "-- Drop the index first, then the computed column." : `DROP INDEX ${name} ON dbo.${table};`),
   },
   postgresql: {
     label: "PostgreSQL",
@@ -41,7 +44,8 @@ const ENGINES = {
   },
   mysql: {
     label: "MySQL",
-    create: ({ unique, name, table, columns, where }) => `ALTER TABLE ${table}\nADD ${unique}INDEX ${name} (${columns}),\nALGORITHM = INPLACE, LOCK = NONE;${where && `\n-- MySQL has no partial indexes, so "${where}" is left out.`}`,
+    // Without its WHERE, a unique index would refuse rows that the partial one allows.
+    create: ({ unique, name, table, columns, where }) => `ALTER TABLE ${table}\nADD ${where ? "" : unique}INDEX ${name} (${columns}),\nALGORITHM = INPLACE, LOCK = NONE;${where && `\n-- MySQL has no partial indexes, so "${where.replace(/\s+/g, " ")}"${unique && " and UNIQUE"} is left out.`}`,
     check: (query) => `EXPLAIN ANALYZE\n${query}`,
     undo: ({ name, table }) => `ALTER TABLE ${table} DROP INDEX ${name};`,
   },
@@ -52,6 +56,24 @@ const ENGINES = {
     undo: ({ name }) => `DROP INDEX ${name};`,
   },
 };
+
+/** One tested index in this engine's words, and the comment about what is left to do by hand. */
+function forEngine(engine, one) {
+  const parts = indexParts(one.columns);
+  const expression = parts.some((part) => part.expression);
+  const columns = engine === "sqlite" ? one.columns : parts.map((part) => `${part.expression && engine !== "sqlserver" ? `(${part.text})` : part.text}${part.order}`).join(", ");
+  const where = one.where || "";
+  const collated = engine !== "sqlite" && parts.some((part) => part.collated);
+  return {
+    unique: one.unique ? "UNIQUE " : "",
+    name: nameFor(engine, one.name),
+    table: nameFor(engine, one.table),
+    columns: requote(engine, columns),
+    where: requote(engine, where),
+    expression,
+    first: `${collated ? "-- COLLATE is left out: the column's own collation decides here.\n" : ""}${handWork(engine, `${columns} ${where}`)}`,
+  };
+}
 
 export const ENGINE_NAMES = Object.keys(ENGINES);
 export const engineLabel = (engine) => ENGINES[engine]?.label ?? engine;
@@ -66,12 +88,12 @@ export function writePrescription(engine, treatments, query, rewritten) {
     return { ok: false, reason: "No fix is in place yet. Put an index that the query uses in place, or keep a rewrite with the same rows." };
   }
   const plain = query.trim().replace(/;$/, "");
-  const finished = `${writer.dialect ? writer.dialect(plain) : plain};`;
-  const indexes = treatments.map((one) => ({ ...one, unique: one.unique ? "UNIQUE " : "", where: one.where || "" }));
+  const finished = `${handWork(engine, plain)}${requote(engine, writer.dialect ? writer.dialect(plain) : plain)};`;
+  const indexes = treatments.map((one) => forEngine(engine, one));
   return {
     ok: true,
     engine: writer.label,
-    change: [...indexes.map(writer.create), ...(rewritten ? [`-- Use this query in the application:\n${finished}`] : [])].join("\n\n"),
+    change: [...indexes.map((one) => one.first + writer.create(one)), ...(rewritten ? [`-- Use this query in the application:\n${finished}`] : [])].join("\n\n"),
     check: writer.check(finished),
     undo: indexes.map(writer.undo).join("\n") || "-- Nothing to undo in the database: put the old query back.",
     note: "Measured on SQLite in a browser. Your database has its own planner, so run the check on a copy before production.",

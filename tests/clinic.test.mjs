@@ -149,3 +149,25 @@ test("prescriptions for every engine say how to check and how to undo", () => {
   assert.equal(writePrescription("oracle", [index], "SELECT 1").ok, false);
   assert.equal(writePrescription("mysql", [], "SELECT 1", false).ok, false);
 });
+
+test("a statement for another database never carries what only SQLite accepts", () => {
+  const write = (engine, columns, more = {}, query = "SELECT 1") => writePrescription(engine, [{ name: "ix_a", table: "orders", columns, where: "", unique: false, ...more }], query, false);
+  // Express and Standard refuse ONLINE = ON, so it may only be a comment.
+  assert.match(write("sqlserver", "a").change, /^CREATE INDEX ix_a\nON dbo\.orders \(a\);\n-- .*ONLINE = ON/);
+  assert.ok(write("sqlserver", "date(ordered_at)").change.split("\n").every((line) => line.startsWith("--")));
+  assert.match(write("mysql", "a, lower(b) DESC").change, /\(a, \(lower\(b\)\) DESC\)/);
+  assert.match(write("postgresql", "a || b, c").change, /\(\(a \|\| b\), c\)/);
+  assert.match(write("postgresql", "a COLLATE NOCASE DESC").change, /COLLATE is left out[\s\S]*\(a DESC\)/);
+  assert.match(write("sqlite", "a COLLATE NOCASE").change, /\(a COLLATE NOCASE\)/);
+  assert.doesNotMatch(write("mysql", "a", { unique: true, where: "WHERE b = 1" }).change, /ADD UNIQUE/);
+  for (const [engine, table, column] of [["sqlserver", "dbo.[Order Details]", "[Unit Price]"], ["postgresql", '"Order Details"', '"Unit Price"'], ["mysql", "`Order Details`", "`Unit Price`"]]) {
+    const written = write(engine, '"Unit Price"', { table: "Order Details" }, "SELECT 'a \"b\"' FROM [Order Details]");
+    assert.ok(written.change.includes(table) && written.change.includes(`(${column})`), written.change);
+    assert.ok(written.check.includes(`'a "b"' FROM ${table.replace("dbo.", "")}`), written.check);
+  }
+  assert.match(write("mysql", "a", { table: "order" }).undo, /ALTER TABLE `order`/);
+  const query = "SELECT strftime('%Y', a), a || 'date(' FROM t";
+  assert.match(write("sqlserver", "a", {}, query).check, /-- Rewrite before you run it\. In SQL Server, strftime\(\) is FORMAT or DATEPART; \|\| is CONCAT/);
+  assert.match(write("postgresql", "a", {}, query).check, /strftime\(\) is to_char\.\n/);
+  assert.doesNotMatch(write("sqlite", "a", {}, query).check, /Rewrite/);
+});

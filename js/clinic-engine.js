@@ -4,6 +4,7 @@
 import { CASES, SHOP_SQL } from "./sample-shop.js";
 import { aliases, blank, columnUse, readIndex, readQuery } from "./sql-reader.js";
 import { buildTables } from "./own-tables.js";
+import { nameFor } from "./dialects.js";
 
 const TRIAL = "clinic_trial";
 const SLOW_MS = 1500;
@@ -242,7 +243,7 @@ export class ClinicEngine {
       try {
         const used = uses(this.#plan(before.sql), TRIAL);
         tried.push({
-          sql: `CREATE INDEX ix_${table}_${columns.join("_")} ON ${table} (${columns.join(", ")})`,
+          sql: `CREATE INDEX ix_${[table, ...columns].join("_").replace(/\W+/g, "_")} ON ${nameFor("sqlite", table)} (${columns.map((column) => nameFor("sqlite", column)).join(", ")})`,
           columns: columns.length,
           used,
           ms: used ? this.#time(before.sql).ms : null,

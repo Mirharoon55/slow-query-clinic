@@ -80,3 +80,16 @@ test("own tables from three databases are built and filled", () => {
   if (process.env.SHOW) console.log(best.before.plan, best.best, best.faster);
   assert.ok(best.best);
 });
+
+test("the best index is valid SQL when a table or column name needs quotes", async () => {
+  const own = new ClinicEngine(await initSqlJs());
+  assert.ok(own.openOwnTables("CREATE TABLE [Order Details] (Id int PRIMARY KEY, [Product Code] int NOT NULL, Note varchar(50) NOT NULL);", 20000).ok);
+  const query = "SELECT Id, Note FROM [Order Details] WHERE [Product Code] = 7";
+  const { ok, best, tried } = own.findBestIndex(query);
+  assert.ok(ok);
+  for (const one of best ? [best, ...tried] : tried) {
+    const result = own.tryIndex(one.sql, query);
+    assert.ok(result.ok, `${one.sql}: ${result.reason}`);
+    own.removeIndex(result.treatment.name);
+  }
+});
