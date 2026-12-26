@@ -60,6 +60,17 @@ export function readIndex(sql) {
   };
 }
 
+/** The columns the query reads from the index's table that the index does not hold, or star: true for SELECT *. */
+export function readBesides(sql, tables, index) {
+  const table = tables.find((one) => one.name.toLowerCase() === index.table.toLowerCase());
+  const read = table ? columnUse(sql, tables)[table.name]?.any ?? [] : [];
+  const holds = (column) => new RegExp(`(?<!\\w)${column.replace(/[^\w\s]/g, "\\$&")}(?!\\w)`, "i").test(index.columns);
+  return {
+    star: /(?:\bselect\s+(?:distinct\s+)?|,\s*)(?:\w+\s*\.\s*)?\*/i.test(blank(sql)),
+    columns: read.filter((column) => !holds(column)).map((name) => ({ name, key: table.columns.find((one) => one.name === name).key })),
+  };
+}
+
 /** Which table each alias stands for, such as {o: "orders", orders: "orders"}. */
 export function aliases(sql, tables) {
   const known = new Map(tables.map((table) => [table.name.toLowerCase(), table.name]));

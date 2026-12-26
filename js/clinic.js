@@ -4,6 +4,7 @@
 
 import { CASES } from "./sample-shop.js";
 import { ENGINE_NAMES, writePrescription } from "./prescription.js";
+import { readBesides } from "./sql-reader.js";
 
 export const MAX_ROWS = 200000;
 const copy = (value) => (value === undefined ? null : JSON.parse(JSON.stringify(value)));
@@ -209,7 +210,7 @@ export class Clinic {
       const rewritten = this.exam.sql !== this.first.sql;
       const steps = this.exam.plan.map((step) => step.detail).join("\n").split(/[^\w$]+/);
       const working = this.inPlace.filter((one) => steps.includes(one.name));
-      const written = writePrescription(engine, working, this.exam.sql, rewritten);
+      const written = writePrescription(engine, working.map((one) => ({ ...one, besides: readBesides(this.exam.sql, this.tables, one) })), this.exam.sql, rewritten);
       if (written.ok) {
         const leftOut = this.inPlace.filter((one) => !working.includes(one)).map((one) => one.name);
         if (leftOut.length) {

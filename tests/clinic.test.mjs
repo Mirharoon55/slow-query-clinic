@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { ClinicEngine } from "../js/clinic-engine.js";
 import { Clinic } from "../js/clinic.js";
 import { ENGINE_NAMES, writePrescription } from "../js/prescription.js";
+import { readBesides } from "../js/sql-reader.js";
 import { DropChart } from "../js/drop-chart.js";
 
 const SQL = await createRequire(import.meta.url)("../vendor/sql-wasm.js")();
@@ -137,6 +138,23 @@ test("SQL Server never gets a LIMIT it cannot run", () => {
   }
   assert.doesNotMatch(writePrescription("sqlserver", [index], "SELECT a FROM t ORDER BY a LIMIT 5", true).change, /LIMIT/);
   assert.match(check("postgresql", "SELECT a FROM t ORDER BY a LIMIT 5"), /LIMIT 5;$/);
+});
+
+test("a statement says which columns the index lacks, so the other database does not scan anyway", async () => {
+  await clinic.openCase("pending_queue");
+  assert.equal((await clinic.tryIndex("CREATE INDEX ix_pending ON orders (ordered_at) WHERE status = 'pending'")).usedBySqlite, true);
+  const change = async (engine) => (await clinic.prescribe(engine)).change;
+  assert.match(await change("sqlserver"), /also reads customer_id, which[\s\S]*If SQL Server still scans the table, add INCLUDE \(customer_id\) after/);
+  assert.match(await change("postgresql"), /add INCLUDE \(id, customer_id\)/);
+  assert.match(await change("mysql"), /add customer_id, status at the end/);
+  assert.doesNotMatch(await change("sqlite"), /--/);
+  await clinic.removeIndex("ix_pending");
+  assert.equal((await clinic.tryIndex("CREATE INDEX ix_all ON orders (status, ordered_at, customer_id)")).usedBySqlite, true);
+  assert.doesNotMatch(await change("sqlserver"), /also reads/);
+  await clinic.removeIndex("ix_all");
+  const besides = (sql) => readBesides(sql, clinic.tables, { table: "orders", columns: "status" });
+  assert.equal(besides("SELECT o.* FROM orders o WHERE status = 'pending'").star, true);
+  assert.equal(besides("SELECT COUNT(*), SUM(total * 2) FROM orders").star, false);
 });
 
 test("prescriptions for every engine say how to check and how to undo", () => {

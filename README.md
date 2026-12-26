@@ -118,6 +118,38 @@ The page loads no scripts from other sites, and a content security policy enforc
 Times are measured in your browser with SQLite. Another engine will show other numbers, but the
 reason a query is slow is usually the same. Test the statements on a copy before production.
 
+## Checked on a real SQL Server
+
+`tests/sql-server-check.sql` builds the same kind of shop on SQL Server (120,000 orders), runs four
+of the cases with and without an index, counts the 8 KB pages each query reads, and removes the
+shop again. On SQL Server 2019 (LocalDB):
+
+| Query | Index | Pages read |
+|---|---|---|
+| A customer's last orders | none | 671 |
+| | `(customer_id)`, the clinic's pick | 20 |
+| One day's sales, with a date range | none | 671 |
+| | `(ordered_at)`, the clinic's pick | 410 |
+| | `(ordered_at) INCLUDE (total)` | 2 |
+| The pending queue | none | 671 |
+| | `(status, ordered_at, customer_id)`, the clinic's pick | 4 |
+| | `(status, ordered_at)` | 671, index ignored |
+| | `(status, ordered_at) INCLUDE (customer_id)` | 4 |
+| | `(ordered_at) WHERE status = 'pending'` | 671, index ignored |
+| | `(ordered_at) INCLUDE (customer_id) WHERE status = 'pending'` | 3 |
+| Spend per customer | none | 673 |
+| | `(customer_id, total)`, the clinic's pick | 5 |
+| | `(customer_id)` | 796, more than with no index |
+
+SQLite has no `INCLUDE`. It used all the other indexes in this table, and each one made the query
+much faster. SQL Server ignored two of them, because they lack a column the query reads. So the
+statement for SQL Server, PostgreSQL and MySQL now names the missing columns.
+
+Two limits. The clinic picks by measured time, and two good indexes can be close: for the pending
+queue it sometimes picks `(status, ordered_at)`, one of the two that SQL Server ignored. The
+statement then tells you to add `INCLUDE (customer_id)`. And the statements for PostgreSQL and MySQL
+have tests, but have not been run on a real server yet.
+
 ## Licences
 
 The clinic is under the [MIT licence](LICENSE). It includes the agent runtime from the Open

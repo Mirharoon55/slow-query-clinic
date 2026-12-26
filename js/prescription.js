@@ -57,6 +57,25 @@ const ENGINES = {
   },
 };
 
+/**
+ * SQLite uses an index that lacks a column the query reads. The others may scan the table instead, because
+ * they expect the visits to the table to cost more than the scan. Say which columns would settle it.
+ */
+function besidesNote(engine, { besides, where }) {
+  if (engine === "sqlite" || !besides) {
+    return "";
+  }
+  const { label } = ENGINES[engine];
+  if (besides.star) {
+    return `\n-- SELECT * reads columns this index does not hold. If ${label} still scans the table, name only the columns you need.`;
+  }
+  // SQL Server and MySQL keep the primary key in every index. MySQL loses the WHERE, the others know it is true.
+  const fixed = (name) => engine !== "mysql" && new RegExp(`(?<!\\w)${name}\\W?\\s*=`, "i").test(where ?? "");
+  const names = besides.columns.filter((one) => !(one.key && engine !== "postgresql") && !fixed(one.name)).map((one) => nameFor(engine, one.name)).join(", ");
+  const add = engine === "mysql" ? `add ${names} at the end of the column list` : `add INCLUDE (${names}) after the column list`;
+  return names && `\n-- The query also reads ${names}, which this index does not hold.\n-- If ${label} still scans the table, ${add}.`;
+}
+
 /** One tested index in this engine's words, and the comment about what is left to do by hand. */
 function forEngine(engine, one) {
   const parts = indexParts(one.columns);
@@ -71,6 +90,7 @@ function forEngine(engine, one) {
     columns: requote(engine, columns),
     where: requote(engine, where),
     expression,
+    last: expression ? "" : besidesNote(engine, one),
     first: `${collated ? "-- COLLATE is left out: the column's own collation decides here.\n" : ""}${handWork(engine, `${columns} ${where}`)}`,
   };
 }
@@ -93,7 +113,7 @@ export function writePrescription(engine, treatments, query, rewritten) {
   return {
     ok: true,
     engine: writer.label,
-    change: [...indexes.map((one) => one.first + writer.create(one)), ...(rewritten ? [`-- Use this query in the application:\n${finished}`] : [])].join("\n\n"),
+    change: [...indexes.map((one) => one.first + writer.create(one) + one.last), ...(rewritten ? [`-- Use this query in the application:\n${finished}`] : [])].join("\n\n"),
     check: writer.check(finished),
     undo: indexes.map(writer.undo).join("\n") || "-- Nothing to undo in the database: put the old query back.",
     note: "Measured on SQLite in a browser. Your database has its own planner, so run the check on a copy before production.",
