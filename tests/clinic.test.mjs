@@ -175,6 +175,10 @@ test("a statement for another database never carries what only SQLite accepts", 
   assert.ok(write("sqlserver", "date(ordered_at)").change.split("\n").every((line) => line.startsWith("--")));
   assert.match(write("mysql", "a, lower(b) DESC").change, /\(a, \(lower\(b\)\) DESC\)/);
   assert.match(write("postgresql", "a || b, c").change, /\(\(a \|\| b\), c\)/);
+  // Found on a real PostgreSQL: to_char() and date(timestamptz) are refused in an index, date(timestamp) is not.
+  assert.match(write("postgresql", "date(a)").change, /IMMUTABLE[\s\S]*compare it with a range/);
+  assert.match(write("postgresql", "a", { where: "WHERE strftime('%Y', a) = '2026'" }).change, /IMMUTABLE/);
+  assert.doesNotMatch(write("postgresql", "lower(a), update_date").change, /IMMUTABLE/);
   assert.match(write("postgresql", "a COLLATE NOCASE DESC").change, /COLLATE is left out[\s\S]*\(a DESC\)/);
   assert.match(write("sqlite", "a COLLATE NOCASE").change, /\(a COLLATE NOCASE\)/);
   assert.doesNotMatch(write("mysql", "a", { unique: true, where: "WHERE b = 1" }).change, /ADD UNIQUE/);

@@ -76,6 +76,13 @@ function besidesNote(engine, { besides, where }) {
   return names && `\n-- The query also reads ${names}, which this index does not hold.\n-- If ${label} still scans the table, ${add}.`;
 }
 
+/** PostgreSQL only indexes an expression whose result never depends on a setting such as the time zone. */
+function dateNote(engine, words) {
+  return engine === "postgresql" && /(?<![\w.])(?:date|time|datetime|strftime|julianday|unixepoch)\s*\(/i.test(blank(words))
+    ? "-- If PostgreSQL says \"must be marked IMMUTABLE\": it refuses to_char() in an index, and date() of a text or timestamptz column.\n-- Index the bare column then, and compare it with a range in the query.\n"
+    : "";
+}
+
 /** One tested index in this engine's words, and the comment about what is left to do by hand. */
 function forEngine(engine, one) {
   const parts = indexParts(one.columns);
@@ -91,7 +98,7 @@ function forEngine(engine, one) {
     where: requote(engine, where),
     expression,
     last: expression ? "" : besidesNote(engine, one),
-    first: `${collated ? "-- COLLATE is left out: the column's own collation decides here.\n" : ""}${handWork(engine, `${columns} ${where}`)}`,
+    first: `${collated ? "-- COLLATE is left out: the column's own collation decides here.\n" : ""}${handWork(engine, `${columns} ${where}`)}${dateNote(engine, `${columns} ${where}`)}`,
   };
 }
 
